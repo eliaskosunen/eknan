@@ -35,19 +35,20 @@ inspecting NaNs, both quiet and signaling, and their payloads.
 The C++ standard library doesn't offer much here: `std::nan("...")` has an
 implementation-defined payload format, and only makes quiet NaNs.
 In fact, some implementations ignore the payload argument altogether.
-`std::strtod` provides similar yet unreliable functionality.
-There's no support in the standard library for inspecting the payload.
+`std::strtod` accepts `"nan(...)"`, with the same implementation-defined meaning.
+There's no way to read the payload of a NaN.
 
 C23 has `getpayload`, `setpayload`, and `setpayloadsig`, but they're not
-part of C++, and not portably available. These are currently proposed for
-inclusion in C++ with [P3935](https://wg21.link/p3935). They don't, however,
-provide us with all the functionality this library does.
+part of C++, and not portably available.
+They're proposed for C++ in [P3935](https://wg21.link/p3935).
+They don't cover everything this library does, like changing whether an
+existing NaN is quiet or signaling.
 
 `eknan` was split out of [scnlib](https://github.com/eliaskosunen/scnlib),
 where it's used for parsing strings like `nan(0x1234)`.
 It's an optional dependency of scnlib.
 
-## Explainer
+## NaN encoding
 
 An IEEE 754 binary floating-point number consists of a sign bit, an exponent,
 and a fraction (the significand, without its leading bit).
@@ -97,24 +98,14 @@ quiet bit, and double-double (a pair of `double`s) is a NaN if its high
 * Supports `float`, `double`, `long double` (in all of its forms: 64-bit,
   x87 80-bit extended, IEEE binary128, and double-double), and these extended
   types, where the compiler provides them:
-  * `_Float16`, `_Float32`, `_Float64`, `_Float128` (GCC 13+; `_Float16` also
-    in Clang, but not on 32-bit ARM, or by default in clang-cl), which are the
-    C++23 `std::float16_t`, `std::float32_t`, `std::float64_t`, and
+  * `_Float16`, `_Float32`, `_Float64`, `_Float128` (GCC 13+, and `_Float16`
+    also in Clang, but not on 32-bit ARM, or by default in clang-cl), which are
+    the C++23 `std::float16_t`, `std::float32_t`, `std::float64_t`, and
     `std::float128_t`, but are also available in C++17
   * `__bf16` (GCC 13+, Clang 17+ on x86, and Clang 19+ or AppleClang 17+ on
     arm64, but not by default in clang-cl), which is the C++23 `std::bfloat16_t`
   * `__float128` (GCC and Clang)
-  * A type is supported only if its format agrees with the expected binary
-    layout (radix, digits, and maximum exponent), and it has quiet NaNs.
-    The format is read from the compiler's predefined macros (like
-    `__FLT16_MANT_DIG__`), or from `std::numeric_limits` if there are none.
-    `std::numeric_limits` isn't required, because it isn't specialized for
-    every extended type in every standard library version.
-  * If the detection of an extended type is wrong for your compiler, define
-    `EKNAN_HAS_FLOAT16`, `EKNAN_HAS_FLOAT32`, `EKNAN_HAS_FLOAT64`,
-    `EKNAN_HAS_FLOAT128`, `EKNAN_HAS_BF16`, or `EKNAN_HAS_GNU_FLOAT128`
-    to 0 before including `eknan.hpp`.
-* Highly portable
+* Portable
   * Handles both the IEEE 754-2008 NaN encoding, and the legacy encoding
     with an inverted quiet bit (pre-2008 MIPS, PA-RISC)
   * Handles both byte orders, and platforms without `__int128`
@@ -128,11 +119,22 @@ quiet bit, and double-double (a pair of `double`s) is a NaN if its high
   `float` or `double` into an x87 register does that: values are passed by
   reference, and copied with `std::memcpy`
 
+An extended type is supported only if its format agrees with the expected
+binary layout (radix, digits, and maximum exponent), and it has quiet NaNs.
+The format is read from the compiler's predefined macros (like
+`__FLT16_MANT_DIG__`), or from `std::numeric_limits` if there are none.
+`std::numeric_limits` isn't required, because it isn't specialized for every
+extended type in every standard library version.
+If the detection of an extended type is wrong for your compiler, define
+`EKNAN_HAS_FLOAT16`, `EKNAN_HAS_FLOAT32`, `EKNAN_HAS_FLOAT64`,
+`EKNAN_HAS_FLOAT128`, `EKNAN_HAS_BF16`, or `EKNAN_HAS_GNU_FLOAT128` to 0
+before including `eknan.hpp`.
+
 ## API overview
 
 All functions are in namespace `eknan`, take the value by reference, and are
-`noexcept`. Only the `get_*_count` and `get_default_*_payload` functions are
-`constexpr`.
+`noexcept`.
+Only the `get_*_count` and `get_default_*_payload` functions are `constexpr`.
 Functions that can fail return a `[[nodiscard]] bool`, and leave the value
 unchanged on failure: for example, when the payload doesn't fit, or when the
 result would be an infinity instead of a NaN.
@@ -147,24 +149,27 @@ result would be an infinity instead of a NaN.
 | `get_payload_bit_count<F>()`                      | Number of payload bits in `F`                                      |
 | `get_default_qnan_payload<F>()`, `get_default_snan_payload<F>()` | Payload of the default quiet/signaling NaN          |
 | `set_quiet(v)`, `set_signaling(v)`                | Change the quietness of a NaN, keeping its payload                 |
-| `get_signbit(v)`, `set_signbit(v, bit)`           | Sign bit, of any value                                             |
+| `get_signbit(v)`, `set_signbit(v, bit)`           | Sign bit (of any value, not only NaNs)                             |
 | `get_padding(v)`, `set_padding(v, bits)`, `get_padding_bit_count<F>()` | Bits outside the value (x87 `long double` only) |
 
-The default NaNs are positive, and the same on every platform, rather than
+The default NaNs are positive, and the same on every platform, instead of
 copies of `std::numeric_limits<F>` NaNs, which vary between compilers and
-standard libraries. The quiet NaN has payload 0, and the signaling NaN has only
-the top payload bit set, because payload 0 would make it an infinity.
+standard libraries.
+The quiet NaN has payload 0, and the signaling NaN has only the top payload bit
+set, because payload 0 would make it an infinity.
 With the legacy NaN encoding (pre-2008 MIPS, PA-RISC), it's the other way
-around. On x86 and ARM, these have the same bits as `numeric_limits` NaNs
-(except for MSVC's signaling NaN, which has payload 1).
+around.
+On x86 and ARM, these have the same bits as `numeric_limits` NaNs (except for
+MSVC's signaling NaN, which has payload 1).
 
 Payload strings are decimal, hexadecimal (`0x`), or octal (`0`),
 with optional `_` digit separators.
 The payload type of `F` is `payload_type<F>`, an unsigned integer type.
 For 128-bit payloads, it's `unsigned __int128`, or `eknan::uint128_polyfill` on
-platforms without it. `uint128_polyfill` supports comparison, addition,
-subtraction, bitwise and shift operators, and conversions to and from integer
-types, but not multiplication or division.
+platforms without it.
+`uint128_polyfill` supports comparison, addition, subtraction, bitwise, and
+shift operators, and conversions to and from integer types, but not
+multiplication or division.
 
 See [`eknan.hpp`](include/eknan/eknan.hpp) for the documentation of
 the full interface.
@@ -173,7 +178,7 @@ the full interface.
 
 `eknan` is header-only, so there's nothing to build: copy
 `include/eknan/eknan.hpp` into your project, or use CMake, through
-`add_subdirectory`, `FetchContent`, or `cmake --install` + `find_package`.
+`add_subdirectory`, `FetchContent`, or `cmake --install` and `find_package`.
 The CMake target is `eknan::eknan`.
 
 ```cmake
@@ -195,8 +200,8 @@ cd build && ctest
 
 ## Compiler support
 
-A C++17-compatible compiler is required. The following compilers are tested in
-CI:
+A C++17-compatible compiler is required.
+The following compilers are tested in CI:
 
 * GCC 7 and newer
 * Clang 8 and newer
@@ -204,15 +209,16 @@ CI:
 * Visual Studio 2022 (MSVC and clang-cl), x86, x64, and arm64
 * MinGW and MSYS2 (GCC and Clang)
 
-CMake 3.16 or newer is required, if using CMake.
+The CMake build needs CMake 3.16 or newer.
 
 With clang-cl, `_Float16` and `__bf16` support is off by default, because
 converting to or from them needs the compiler-rt builtins library, which
-clang-cl doesn't link automatically. To enable it, define `EKNAN_HAS_FLOAT16=1` and
-`EKNAN_HAS_BF16=1`, and link the library printed by
-`clang-cl /clang:--rtlib=compiler-rt /clang:-print-libgcc-file-name`. With
-CMake, `-DEKNAN_COMPILER_RT=ON` does both for the `eknan::eknan` target in the
-build tree (not in the installed package), except for `__bf16` on ARM64
+clang-cl doesn't link automatically.
+To enable it, define `EKNAN_HAS_FLOAT16=1` and `EKNAN_HAS_BF16=1`, and link the
+library printed by
+`clang-cl /clang:--rtlib=compiler-rt /clang:-print-libgcc-file-name`.
+With CMake, `-DEKNAN_COMPILER_RT=ON` does both for the `eknan::eknan` target in
+the build tree (not in the installed package), except for `__bf16` on ARM64
 before Clang 19.
 
 ## License

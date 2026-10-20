@@ -30,8 +30,8 @@
      EKNAN_VERSION_PATCH)
 
 // Detect endianness.
-// Both macros can be predefined, if we don't recognize the compiler,
-// and `__(FLOAT)_BYTE_ORDER__` isn't (pre)defined.
+// Both macros can be predefined for a compiler that isn't recognized, and
+// doesn't define `__BYTE_ORDER__` or `__FLOAT_WORD_ORDER__`.
 
 #ifndef EKNAN_IS_BIG_ENDIAN
 
@@ -73,7 +73,7 @@
 #endif
 
 // Detect compiler.
-// Define to the major version, if we're on that compiler.
+// Each macro is the major version on that compiler, and 0 otherwise.
 
 #ifdef __clang__
 #define EKNAN_CLANG __clang_major__
@@ -81,7 +81,7 @@
 #define EKNAN_CLANG 0
 #endif
 
-// Catch compilers that pretend to be gcc, but aren't
+// Exclude compilers that define __GNUC__ but aren't GCC
 #if defined(__GNUC__) && !defined(__clang__) && !defined(__INTEL_COMPILER) && \
     !defined(__NVCOMPILER) && !defined(__EDG__)
 #define EKNAN_GCC __GNUC__
@@ -130,11 +130,11 @@
 #define EKNAN_HAS_LEGACY_NAN_ENCODING 0
 #endif
 
-// Detect extended float types: _Float16, _Float32, _Float64, _Float128 and
+// Detect extended float types: _Float16, _Float32, _Float64, _Float128, and
 // __bf16. In C++23, std::float16_t, std::float32_t, std::float64_t,
-// std::float128_t and std::bfloat16_t are the same types, so they're covered
-// too. Each EKNAN_HAS_* macro can be predefined to 0, if the detection is wrong
-// for a compiler.
+// std::float128_t, and std::bfloat16_t are the same types, so they're covered
+// too. Each EKNAN_HAS_* macro can be predefined to 0 when the detection is
+// wrong for a compiler.
 //
 // A type is detected by its predefined __FLTN_*/__BFLT16_* macros, but some
 // compilers define those without supporting the type in C++. The
@@ -509,7 +509,7 @@ constexpr unsigned quiet_bit_for(bool quiet)
 }
 
 // Whether a quiet (or signaling) NaN with an all-zero payload would have an
-// all-zero fraction, making it an infinity instead: a signaling NaN with the
+// all-zero fraction, which is an infinity: a signaling NaN with the
 // IEEE 754-2008 encoding, and a quiet NaN with the legacy encoding
 constexpr bool zero_payload_is_infinity(bool quiet)
 {
@@ -678,7 +678,7 @@ struct nan_repr_doubledouble {
 
     void set_payload(payload_int_type p)
     {
-        // Only the high double is inspected; zeroing the low one makes the
+        // Only the high double is inspected. Zeroing the low one makes the
         // result independent of its previous value
         high.set_payload(p);
         low = {};
@@ -690,7 +690,7 @@ struct nan_repr_doubledouble {
     }
 };
 
-// A format that fits in one integer, Int: binary32, binary16 and bfloat16
+// A format that fits in one integer, Int: binary32, binary16, or bfloat16
 template <typename Int, int PayloadBits, int ExponentBits>
 struct nan_repr_single_word {
     using payload_int_type = Int;
@@ -753,7 +753,7 @@ constexpr float_format float_format_from_limits()
     }
 
 // Classify a long double by its significand digits:
-//  - 53 is a plain double (e.g. MSVC),
+//  - 53 is a plain double (e.g., MSVC),
 //  - 64 is x87 extended,
 //  - 113 is IEEE binary128, and
 //  - 106 is double-double
@@ -845,7 +845,7 @@ struct float_type_info<_Float128> {
 #endif
 
 // Clang has no __BFLT16_* macros, and no numeric_limits specialization,
-// so we're hardcoding the `format` values.
+// so the `format` values are hardcoded.
 #if EKNAN_HAS_BF16
 template <>
 struct float_type_info<__bf16> {
@@ -948,7 +948,7 @@ void store_repr(F& value, const nan_repr_for<F>& r)
     std::memcpy(&value, &r, sizeof(r));
 }
 
-// Returns the part of the repr with the sign, exponent and quiet bit.
+// Returns the part of the repr with the sign, exponent, and quiet bit.
 // For double-double, uses the high double:
 // the value is a NaN if the high double is one.
 template <typename Repr>
@@ -1111,7 +1111,7 @@ T multiply_by_base(T x, unsigned base)
     return static_cast<T>((x << 3u) + (x << 1u));
 }
 
-// Decimal, hexadecimal (0x or 0X prefix) or octal (0 prefix).
+// Decimal, hexadecimal (0x or 0X prefix), or octal (0 prefix).
 // Underscores are allowed as digit separators after the first digit, or
 // after the 0x prefix, but not before or within the prefix.
 template <typename F>
@@ -1193,9 +1193,11 @@ template <typename F,
 }
 
 /**
- * Payload of the default quiet NaN, the one `make_qnan(out)` gives. The same on
- * every platform: 0, or with the legacy NaN encoding (pre-2008 MIPS, PA-RISC),
- * on which payload 0 would make an infinity, only the top payload bit set.
+ * Payload of the default quiet NaN, the one `make_qnan(out)` gives.
+ *
+ * The same on every platform: 0, except with the legacy NaN encoding (pre-2008
+ * MIPS, PA-RISC), where payload 0 would make an infinity, and only the top
+ * payload bit is set instead.
  */
 template <typename F,
           std::enable_if_t<detail::is_supported_float_type<F>>* = nullptr>
@@ -1205,10 +1207,11 @@ template <typename F,
 }
 
 /**
- * Payload of the default signaling NaN, the one `make_snan(out)` gives. The
- * same on every platform: only the top payload bit set, because payload 0 would
- * make an infinity, or 0 with the legacy NaN encoding (pre-2008 MIPS,
- * PA-RISC).
+ * Payload of the default signaling NaN, the one `make_snan(out)` gives.
+ *
+ * The same on every platform: only the top payload bit is set, because payload
+ * 0 would make an infinity, except with the legacy NaN encoding (pre-2008 MIPS,
+ * PA-RISC), where it's 0.
  */
 template <typename F,
           std::enable_if_t<detail::is_supported_float_type<F>>* = nullptr>
@@ -1252,7 +1255,7 @@ void make_snan(F& out) noexcept
 /**
  * Sets `out` to a positive quiet NaN with the given payload and zero padding.
  *
- * @return `false`, leaving `out` unchanged, if `payload` doesn't fit in
+ * Returns `false`, leaving `out` unchanged, if `payload` doesn't fit in
  * `get_payload_bit_count<F>()` bits, or if the result would be an infinity
  * (payload 0 with the legacy NaN encoding).
  */
@@ -1267,7 +1270,7 @@ template <typename F,
  * Sets `out` to a positive signaling NaN with the given payload and zero
  * padding.
  *
- * @return `false`, leaving `out` unchanged, if `payload` doesn't fit in
+ * Returns `false`, leaving `out` unchanged, if `payload` doesn't fit in
  * `get_payload_bit_count<F>()` bits, or if the result would be an infinity
  * (payload 0 with the IEEE 754-2008 NaN encoding).
  */
@@ -1289,11 +1292,11 @@ template <typename F,
  * Underscores are allowed as digit separators after the first digit, or after
  * the `0x` prefix.
  *
- * @return `false`, leaving `out` unchanged, if the string is malformed, or
- * for any reason `make_qnan(out, payload)` fails.
+ * Returns `false`, leaving `out` unchanged, if the string is malformed, or if
+ * `make_qnan(out, payload)` would fail.
  *
- * @note `Str` is a template parameter, instead of `std::string_view`, so that
- * a literal 0 (a null pointer constant) isn't an ambiguous argument when the
+ * `Str` is a template parameter, instead of `std::string_view`, so that a
+ * literal 0 (a null pointer constant) isn't an ambiguous argument when the
  * payload type is `uint128_polyfill`.
  */
 template <typename F,
@@ -1311,8 +1314,8 @@ template <typename F,
  * Like `make_snan(out, payload)`, with the payload parsed from a string.
  * The string format is the same as in the string overload of `make_qnan`.
  *
- * @return `false`, leaving `out` unchanged, if the string is malformed, or
- * for any reason `make_snan(out, payload)` fails.
+ * Returns `false`, leaving `out` unchanged, if the string is malformed, or if
+ * `make_snan(out, payload)` would fail.
  */
 template <typename F,
           typename Str,
@@ -1380,7 +1383,7 @@ template <typename F,
 /**
  * Sets the payload of the NaN `value`, keeping its sign and quietness.
  *
- * @return `false`, leaving `value` unchanged, if:
+ * Returns `false`, leaving `value` unchanged, if:
  * - `value` isn't a NaN, or
  * - `payload` doesn't fit in `get_payload_bit_count<F>()` bits, or
  * - the result would be an infinity.
@@ -1470,7 +1473,7 @@ template <typename F,
 /**
  * Sets the padding bits of `value`, in the same order as `get_padding`.
  *
- * @return `false`, leaving `value` unchanged, if `padding` doesn't fit in
+ * Returns `false`, leaving `value` unchanged, if `padding` doesn't fit in
  * `get_padding_bit_count<F>()` bits.
  */
 template <typename F,
@@ -1506,7 +1509,7 @@ template <typename F,
 /**
  * Turns the NaN `value` into a quiet NaN, keeping its sign and payload.
  *
- * @return `false`, leaving `value` unchanged, if it isn't a NaN, or if the
+ * Returns `false`, leaving `value` unchanged, if it isn't a NaN, or if the
  * result would be an infinity (payload 0 with the legacy NaN encoding).
  */
 template <typename F,
@@ -1519,7 +1522,7 @@ template <typename F,
 /**
  * Turns the NaN `value` into a signaling NaN, keeping its sign and payload.
  *
- * @return `false`, leaving `value` unchanged, if it isn't a NaN, or if the
+ * Returns `false`, leaving `value` unchanged, if it isn't a NaN, or if the
  * result would be an infinity (payload 0 with the IEEE 754-2008 NaN
  * encoding).
  */

@@ -35,7 +35,7 @@ env:
   DEBIAN_FRONTEND: noninteractive
 
 jobs:
-  # All pre-installed gcc and clang versions on native ubuntu 24.04 and 26.04,
+  # All preinstalled GCC and Clang versions on Ubuntu 24.04 and 26.04,
   # and the newest of each with the newest language standards
   ubuntu:
     runs-on: ubuntu-${{ matrix.os }}
@@ -70,7 +70,7 @@ jobs:
       CXX: ${{ matrix.cxx }}
 
     steps:
-      - name: Setup CMake and Ninja
+      - name: Set up CMake and Ninja
         uses: lukka/get-cmake@latest
 
       - name: Checkout
@@ -89,9 +89,9 @@ jobs:
       - name: Test
         run: ctest --timeout 300 --test-dir build --output-on-failure
 
-  # Oldest compilers we can get, through Docker.
+  # The oldest compilers available, through Docker.
   # These images have no working `apt` (Debian Stretch/9 and Buster/10 are past EOL),
-  # so we bring our own cmake (the oldest one we claim to support) and ninja.
+  # so CMake (the oldest supported version) and Ninja are downloaded separately.
   docker:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -117,7 +117,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Install cmake 3.16
+      - name: Install CMake 3.16
         run: |
           mkdir -p /tmp/deps
           cd /tmp/deps
@@ -128,8 +128,8 @@ jobs:
           hash -r
           cmake --version
 
-      # clang images already come with ninja (they are custom-built)
-      - name: Install ninja
+      # The clang images are custom-built, and already have Ninja
+      - name: Install Ninja
         if: startsWith(matrix.cxx, 'g++')
         run: |
           cd /tmp/deps
@@ -172,13 +172,13 @@ jobs:
       CXX: clang++-18
 
     steps:
-      - name: Setup CMake and Ninja
+      - name: Set up CMake and Ninja
         uses: lukka/get-cmake@latest
 
       - name: Checkout
         uses: actions/checkout@v7
 
-      # libc++ we get through apt on 24.04 is v18
+      # The libc++ from apt on 24.04 is v18
       - name: Install libc++
         run: |
           sudo apt-get --allow-unauthenticated -yq update
@@ -214,7 +214,7 @@ jobs:
       CXX: ${{ matrix.cxx }}
 
     steps:
-      - name: Setup CMake and Ninja
+      - name: Set up CMake and Ninja
         uses: lukka/get-cmake@latest
 
       - name: Checkout
@@ -253,7 +253,7 @@ jobs:
       CXX: ${{ matrix.cxx }}
 
     steps:
-      - name: Setup CMake and Ninja
+      - name: Set up CMake and Ninja
         uses: lukka/get-cmake@latest
 
       - name: Checkout
@@ -285,7 +285,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Start docker
+      - name: Start Docker
         run: |
           docker run -w /src -dit --name alpine -v "$PWD":/src alpine:${{ matrix.version }}
           echo 'docker exec alpine "$@";' > alpine-run.sh

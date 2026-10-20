@@ -35,26 +35,26 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Apple clang, on arm64 (26, 15) and intel (26-intel, 15-intel) macs.
-          # arm64 has a 64-bit `long double`, intel has x87.
+          # Apple Clang, on arm64 (26, 15) and Intel (26-intel, 15-intel) Macs.
+          # arm64 has a 64-bit `long double`, Intel has x87.
           - { os: 26, cxx: clang++, std: 17, type: Debug }
           - { os: 15, cxx: clang++, std: 17, type: Debug }
           - { os: 26-intel, cxx: clang++, std: 17, type: Debug }
           - { os: 15-intel, cxx: clang++, std: 17, type: Debug }
 
-          # Newest Apple clang with newer standards and optimizations
+          # Newest Apple Clang with newer standards and optimizations
           - { os: 26, cxx: clang++, std: 23, type: Debug }
           - { os: 26, cxx: clang++, std: 17, type: Release }
           - { os: 26-intel, cxx: clang++, std: 17, type: Release }
 
-          # Homebrew (upstream) clang, with its own libc++
+          # Homebrew (upstream) Clang, with its own libc++
           - { os: 26, cxx: brew-clang++, std: 17, type: Debug }
           - { os: 26, cxx: brew-clang++, std: 23, type: Debug }
           - { os: 26, cxx: brew-clang++, std: 17, type: Release }
           - { os: 26-intel, cxx: brew-clang++, std: 17, type: Debug }
 
-          # gcc, on arm64.
-          # Release, to work around a GCC bug on macOS.
+          # GCC, on arm64.
+          # Optimized, to work around a GCC bug on macOS.
           - { os: 26, cxx: g++-15, std: 17, type: RelWithDebInfo }
           - { os: 26, cxx: g++-15, std: 23, type: RelWithDebInfo }
           - { os: 15, cxx: g++-15, std: 17, type: RelWithDebInfo }
@@ -63,13 +63,13 @@ jobs:
       CXX: ${{ matrix.cxx }}
 
     steps:
-      - name: Setup CMake and Ninja
+      - name: Set up CMake and Ninja
         uses: lukka/get-cmake@latest
 
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Setup Homebrew clang
+      - name: Set up Homebrew Clang
         if: ${{ matrix.cxx == 'brew-clang++' }}
         run: |
           llvm_root="$(brew --prefix llvm)"

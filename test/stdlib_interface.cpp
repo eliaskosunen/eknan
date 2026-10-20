@@ -41,7 +41,7 @@ namespace stdlib_interface {
     !(EKNAN_TEST_HAS_BUILTIN(__builtin_isnan) &&                             \
       EKNAN_TEST_HAS_BUILTIN(__builtin_signbit) &&                           \
       EKNAN_TEST_HAS_BUILTIN(__builtin_inff))
-#error "missing __builtin_isnan, __builtin_signbit or __builtin_inff"
+#error "missing __builtin_isnan, __builtin_signbit, or __builtin_inff"
 #endif
 
 #define EKNAN_TEST_HAS_BUILTINS_FOR_SUFFIX(suffix)     \
@@ -79,9 +79,9 @@ namespace stdlib_interface {
 #endif
 
 // The compiler builtins for the types without std support.
-// Declared outside the anonymous namespace,
-// because the specializations for the types with std support
-// would be unused and warned about.
+// Declared outside the anonymous namespace, because otherwise the
+// specializations for the types with std support would be unused and warned
+// about.
 template <typename T>
 struct builtins;
 
@@ -300,7 +300,7 @@ void set_sign(T& value, bool negative)
         // negate the low double by comparing the high double with its absolute
         // value, so for a high double of -0.0 it flips the sign of the low one
         // when it shouldn't.
-        // Negating manually with the unary minus, which preserves the payload.
+        // Negate with unary minus instead, which preserves the payload.
         if (std::signbit(value) != negative) {
             value = -value;
         }

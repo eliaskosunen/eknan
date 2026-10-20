@@ -28,7 +28,7 @@ endif()
 option(EKNAN_BUILD_TESTS "Build tests" ${EKNAN_IS_TOP_LEVEL})
 option(EKNAN_USE_EXTERNAL_GTEST "Use external GTest instead of FetchContent" OFF)
 option(EKNAN_WERROR "Treat warnings in the tests as errors" OFF)
-option(EKNAN_COMPILER_RT "clang-cl only: add compiler-rt as a linked library, to support _Float16 and __bf16" OFF)
+option(EKNAN_COMPILER_RT "Link compiler-rt, to support _Float16 and __bf16 (clang-cl only)" OFF)
 option(EKNAN_INSTALL "Generate install targets" ${EKNAN_IS_TOP_LEVEL})
 
 set(EKNAN_GTEST_VERSION "v1.15.2" CACHE STRING "GTest version to fetch")
@@ -92,7 +92,7 @@ if(EKNAN_INSTALL)
             EXPORT eknanTargets
             INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 
-    # No dependencies, so the exported targets file can serve as the package config directly
+    # No dependencies, so the exported targets file is the package config
     install(EXPORT eknanTargets
             FILE eknanConfig.cmake
             NAMESPACE eknan::
