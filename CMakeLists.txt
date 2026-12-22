@@ -14,6 +14,10 @@ project(eknan
         VERSION ${EKNAN_VERSION_MAJOR}.${EKNAN_VERSION_MINOR}.${EKNAN_VERSION_PATCH}
         LANGUAGES CXX)
 
+# The version is read from the header
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+             include/eknan/eknan.hpp)
+
 if(CMAKE_VERSION VERSION_LESS "3.21")
     get_directory_property(EKNAN_HAS_PARENT PARENT_DIRECTORY)
     if(NOT EKNAN_HAS_PARENT)
@@ -47,6 +51,16 @@ if(EKNAN_COMPILER_RT)
     )
     if(NOT EXISTS "${EKNAN_COMPILER_RT_LIBRARY}")
         message(FATAL_ERROR "compiler-rt not found: '${EKNAN_COMPILER_RT_LIBRARY}'")
+    endif()
+    # clang-cl prints the library for its default target, even if CMake is
+    # targeting another architecture
+    if((CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "x64" AND
+        NOT EKNAN_COMPILER_RT_LIBRARY MATCHES "x86_64") OR
+       (CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "ARM64" AND
+        NOT EKNAN_COMPILER_RT_LIBRARY MATCHES "aarch64|arm64") OR
+       (CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "X86" AND
+        NOT EKNAN_COMPILER_RT_LIBRARY MATCHES "i[3-6]86"))
+        message(FATAL_ERROR "compiler-rt is for another architecture than ${CMAKE_CXX_COMPILER_ARCHITECTURE_ID}: '${EKNAN_COMPILER_RT_LIBRARY}'")
     endif()
 endif()
 
@@ -96,16 +110,17 @@ if(EKNAN_INSTALL)
     install(EXPORT eknanTargets
             FILE eknanConfig.cmake
             NAMESPACE eknan::
-            DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/eknan)
+            DESTINATION ${CMAKE_INSTALL_DATADIR}/cmake/eknan)
 
     write_basic_package_version_file(
         ${CMAKE_CURRENT_BINARY_DIR}/eknanConfigVersion.cmake
         VERSION ${PROJECT_VERSION}
         COMPATIBILITY SameMajorVersion
+        ARCH_INDEPENDENT
     )
 
     install(FILES ${CMAKE_CURRENT_BINARY_DIR}/eknanConfigVersion.cmake
-            DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/eknan)
+            DESTINATION ${CMAKE_INSTALL_DATADIR}/cmake/eknan)
 endif()
 
 if(EKNAN_BUILD_TESTS)
