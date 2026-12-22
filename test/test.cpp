@@ -193,14 +193,8 @@ const char* quietness_name(bool quiet)
 template <typename T, typename Payload>
 bool make_nan_of(T& out, bool quiet, const Payload& payload)
 {
-    if constexpr (std::is_integral_v<Payload> &&
-                  !std::is_same_v<Payload, payload_t<T>>) {
-        return make_nan_of(out, quiet, static_cast<payload_t<T>>(payload));
-    }
-    else {
-        return quiet ? eknan::make_qnan(out, payload)
-                     : eknan::make_snan(out, payload);
-    }
+    return quiet ? eknan::make_qnan(out, payload)
+                 : eknan::make_snan(out, payload);
 }
 
 template <typename T>
@@ -543,6 +537,63 @@ TYPED_TEST(PayloadTest, SetPayload_TooLarge)
     EXPECT_FALSE(eknan::set_payload(value, too_large_payload<TypeParam>()));
     EXPECT_FALSE(eknan::set_payload(value, static_cast<I>(~I{})));
     expect_nan(value, true, 48u);
+}
+
+// Payloads of another integer type than payload_type<float>, which is 32-bit
+TEST(IntegerPayloadTest, TooLarge)
+{
+    float value;
+    ASSERT_TRUE(eknan::make_qnan(value, 48u));
+
+    // Truncated to 32 bits, these would be valid
+    EXPECT_FALSE(eknan::make_qnan(value, std::uint64_t{0x100000001}));
+    EXPECT_FALSE(eknan::make_snan(value, std::uint64_t{0x100000001}));
+    EXPECT_FALSE(eknan::set_payload(value, std::uint64_t{0x100000001}));
+    EXPECT_FALSE(eknan::make_qnan(value, std::int64_t{0x100000001}));
+
+    using uint128 = eknan::detail::uint128_t;
+    const auto large = (uint128{1u} << 64u) | uint128{1u};
+    EXPECT_FALSE(eknan::make_qnan(value, large));
+    EXPECT_FALSE(eknan::set_payload(value, large));
+
+    expect_nan(value, true, 48u);
+}
+
+TEST(IntegerPayloadTest, Negative)
+{
+    float value;
+    ASSERT_TRUE(eknan::make_qnan(value, 48u));
+
+    // Truncated to 32 bits, the second of each pair would be 1
+    EXPECT_FALSE(eknan::make_qnan(value, -1));
+    EXPECT_FALSE(eknan::make_qnan(value, std::int64_t{-0xffffffffll}));
+    EXPECT_FALSE(eknan::make_snan(value, -1));
+    EXPECT_FALSE(eknan::make_snan(value, std::int64_t{-0xffffffffll}));
+    EXPECT_FALSE(eknan::set_payload(value, -1));
+    EXPECT_FALSE(eknan::set_payload(value, std::int64_t{-0xffffffffll}));
+#if EKNAN_HAS_INT128
+    EXPECT_FALSE(eknan::make_qnan(value, eknan::detail::int128_builtin{-1}));
+#endif
+
+    expect_nan(value, true, 48u);
+}
+
+TEST(IntegerPayloadTest, Valid)
+{
+    float value;
+    EXPECT_TRUE(eknan::make_qnan(value, std::uint64_t{0x3fffff}));
+    expect_nan(value, true, 0x3fffffu);
+    EXPECT_TRUE(eknan::make_snan(value, 32));
+    expect_nan(value, false, 32u);
+    EXPECT_TRUE(eknan::set_payload(value, eknan::detail::uint128_t{33u}));
+    expect_nan(value, false, 33u);
+
+    // A literal 0 is an integer, not a null pointer
+    EXPECT_EQ(eknan::make_qnan(value, 0), !legacy_nan_encoding);
+    EXPECT_EQ(eknan::make_snan(value, 0), legacy_nan_encoding);
+
+    // {} is payload 0
+    EXPECT_EQ(eknan::make_qnan(value, {}), !legacy_nan_encoding);
 }
 
 TEST(PayloadBitCountTest, KnownValues)

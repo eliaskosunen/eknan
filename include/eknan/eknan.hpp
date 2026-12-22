@@ -491,6 +491,7 @@ namespace detail {
 #if EKNAN_HAS_INT128
 // __extension__ silences -Wpedantic
 __extension__ typedef unsigned __int128 uint128_builtin;
+__extension__ typedef __int128 int128_builtin;
 #endif
 
 #if EKNAN_HAS_INT128
@@ -498,6 +499,15 @@ using uint128_t = uint128_builtin;
 #else
 using uint128_t = uint128_polyfill;
 #endif
+
+// std::is_integral may be false for the 128-bit integers in strict mode
+template <typename T>
+inline constexpr bool is_payload_integer =
+    (std::is_integral_v<T> && sizeof(T) <= 8) || std::is_same_v<T, uint128_t>
+#if EKNAN_HAS_INT128
+    || std::is_same_v<T, int128_builtin>
+#endif
+    ;
 
 // Value of the quiet bit (the msb of the fraction) in a quiet NaN
 inline constexpr unsigned nan_quiet_bit_value =
@@ -987,6 +997,23 @@ constexpr bool fits_in_payload(payload_type<F> payload)
              static_cast<T>(static_cast<unsigned>(repr::payload_bits)));
 }
 
+// Converts an integer of another type to the payload type.
+// Returns nullopt if the conversion would change its value.
+template <typename F, typename Int>
+constexpr std::optional<payload_type<F>> to_payload(Int value)
+{
+    using T = payload_type<F>;
+    if (value < Int{}) {
+        return std::nullopt;
+    }
+    if constexpr (sizeof(Int) > sizeof(T)) {
+        if (value >> static_cast<Int>(sizeof(T) * 8)) {
+            return std::nullopt;
+        }
+    }
+    return static_cast<T>(value);
+}
+
 template <typename F>
 constexpr bool is_valid_payload(payload_type<F> payload, bool quiet)
 {
@@ -1267,6 +1294,22 @@ template <typename F,
 }
 
 /**
+ * Like `make_qnan(out, payload)`, for an integer of any other type.
+ * Also returns `false` if `payload` is negative.
+ */
+template <typename F,
+          typename Int,
+          typename Payload = payload_type<F>,
+          std::enable_if_t<detail::is_supported_float_type<F> &&
+                           detail::is_payload_integer<Int> &&
+                           !std::is_same_v<Int, Payload>>* = nullptr>
+[[nodiscard]] bool make_qnan(F& out, Int payload) noexcept
+{
+    const auto p = detail::to_payload<F>(payload);
+    return p && make_qnan(out, *p);
+}
+
+/**
  * Sets `out` to a positive signaling NaN with the given payload and zero
  * padding.
  *
@@ -1282,6 +1325,22 @@ template <typename F,
 }
 
 /**
+ * Like `make_snan(out, payload)`, for an integer of any other type.
+ * Also returns `false` if `payload` is negative.
+ */
+template <typename F,
+          typename Int,
+          typename Payload = payload_type<F>,
+          std::enable_if_t<detail::is_supported_float_type<F> &&
+                           detail::is_payload_integer<Int> &&
+                           !std::is_same_v<Int, Payload>>* = nullptr>
+[[nodiscard]] bool make_snan(F& out, Int payload) noexcept
+{
+    const auto p = detail::to_payload<F>(payload);
+    return p && make_snan(out, *p);
+}
+
+/**
  * Like `make_qnan(out, payload)`, with the payload parsed from a string.
  *
  * The string is an integer in one of these formats:
@@ -1294,11 +1353,9 @@ template <typename F,
  *
  * Returns `false`, leaving `out` unchanged, if the string is malformed, or if
  * `make_qnan(out, payload)` would fail.
- *
- * `Str` is a template parameter, instead of `std::string_view`, so that a
- * literal 0 (a null pointer constant) isn't an ambiguous argument when the
- * payload type is `uint128_polyfill`.
  */
+// `Str` is a template parameter, instead of std::string_view, so that `{}`
+// isn't an ambiguous argument when the payload type is uint128_polyfill
 template <typename F,
           typename Str,
           std::enable_if_t<detail::is_supported_float_type<F> &&
@@ -1401,6 +1458,22 @@ template <typename F,
     r.set_payload(payload);
     detail::store_repr(value, r);
     return true;
+}
+
+/**
+ * Like `set_payload(value, payload)`, for an integer of any other type.
+ * Also returns `false` if `payload` is negative.
+ */
+template <typename F,
+          typename Int,
+          typename Payload = payload_type<F>,
+          std::enable_if_t<detail::is_supported_float_type<F> &&
+                           detail::is_payload_integer<Int> &&
+                           !std::is_same_v<Int, Payload>>* = nullptr>
+[[nodiscard]] bool set_payload(F& value, Int payload) noexcept
+{
+    const auto p = detail::to_payload<F>(payload);
+    return p && set_payload(value, *p);
 }
 
 /**
