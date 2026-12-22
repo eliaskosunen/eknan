@@ -132,8 +132,9 @@ before including `eknan.hpp`.
 
 ## API overview
 
-All functions are in namespace `eknan`, take the value by reference, and are
-`noexcept`.
+All functions are in namespace `eknan`, and take the value by reference.
+They're `noexcept`, except that the string overloads can throw if the conversion
+to `std::string_view` does.
 Only the `get_*_count` and `get_default_*_payload` functions are `constexpr`.
 Functions that can fail return a `[[nodiscard]] bool`, and leave the value
 unchanged on failure: for example, when the payload doesn't fit, or when the
@@ -150,7 +151,7 @@ result would be an infinity instead of a NaN.
 | `get_default_qnan_payload<F>()`, `get_default_snan_payload<F>()` | Payload of the default quiet/signaling NaN          |
 | `set_quiet(v)`, `set_signaling(v)`                | Change the quietness of a NaN, keeping its payload                 |
 | `get_signbit(v)`, `set_signbit(v, bit)`           | Sign bit (of any value, not only NaNs)                             |
-| `get_padding(v)`, `set_padding(v, bits)`, `get_padding_bit_count<F>()` | Bits outside the value (x87 `long double` only) |
+| `get_padding(v)`, `set_padding(v, bits)`, `get_padding_bit_count<F>()` | Bits outside the value (80-bit `long double` only) |
 
 The default NaNs are positive, and the same on every platform, instead of
 copies of `std::numeric_limits<F>` NaNs, which vary between compilers and
@@ -161,7 +162,13 @@ With the legacy NaN encoding (pre-2008 MIPS, PA-RISC, SuperH), it's the other
 way around.
 On x86 and ARM, these have the same bits as `numeric_limits` NaNs (except for
 MSVC's signaling NaN, which has payload 1).
+On SuperH, `std::numeric_limits<F>::quiet_NaN()` is a signaling NaN with GCC
+versions that have
+[bug 111814](https://gcc.gnu.org/bugzilla/show_bug.cgi?id=111814), and
+`is_signaling` reports it as one.
 
+A payload can be of any integer type. One that's negative, or too large for the
+format, is rejected.
 Payload strings are decimal, hexadecimal (`0x`), or octal (`0`),
 with optional `_` digit separators.
 The payload type of `F` is `payload_type<F>`, an unsigned integer type.
@@ -201,12 +208,14 @@ cd build && ctest
 ## Compiler support
 
 A C++17-compatible compiler is required.
-The following compilers are tested in CI:
+The following compilers are supported, and tested in CI, although not in every
+version:
 
 * GCC 7 and newer
 * Clang 8 and newer
 * Apple Clang on macOS 15 and newer
-* Visual Studio 2022 (MSVC and clang-cl), x86, x64, and arm64
+* MSVC: Visual Studio 2022 (x86 and x64) and 2026 (x86, x64, and arm64)
+* clang-cl: Visual Studio 2022 and 2026 (x64)
 * MinGW and MSYS2 (GCC and Clang)
 
 The CMake build needs CMake 3.16 or newer.
@@ -220,6 +229,7 @@ library printed by
 With CMake, `-DEKNAN_COMPILER_RT=ON` does both for the `eknan::eknan` target in
 the build tree (not in the installed package), except for `__bf16` on ARM64
 before Clang 19.
+It works only when targeting the default architecture of `clang-cl`.
 
 ## License
 
