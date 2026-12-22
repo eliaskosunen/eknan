@@ -175,8 +175,11 @@
 #elif EKNAN_X86
 // Supported since Clang 15, but older versions (like Clang 8) define the macros
 #define EKNAN_CLANG_HAS_FLOAT16 (EKNAN_CLANG >= 15)
-#else
+#elif EKNAN_ARM64
 #define EKNAN_CLANG_HAS_FLOAT16 1
+#else
+// Clang 8 defines the macros even on targets where it lacks _Float16
+#define EKNAN_CLANG_HAS_FLOAT16 (EKNAN_CLANG >= 10)
 #endif
 
 // Whether Clang supports __bf16. Clang has no __BFLT16_* macros, so this goes
