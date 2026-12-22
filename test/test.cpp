@@ -12,6 +12,26 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+// The detection checks below skip the macros that the build predefines
+#ifndef EKNAN_HAS_FLOAT16
+#define EKNAN_TEST_CHECK_FLOAT16
+#endif
+#ifndef EKNAN_HAS_FLOAT32
+#define EKNAN_TEST_CHECK_FLOAT32
+#endif
+#ifndef EKNAN_HAS_FLOAT64
+#define EKNAN_TEST_CHECK_FLOAT64
+#endif
+#ifndef EKNAN_HAS_FLOAT128
+#define EKNAN_TEST_CHECK_FLOAT128
+#endif
+#ifndef EKNAN_HAS_BF16
+#define EKNAN_TEST_CHECK_BF16
+#endif
+#ifndef EKNAN_HAS_GNU_FLOAT128
+#define EKNAN_TEST_CHECK_GNU_FLOAT128
+#endif
+
 #include <eknan/eknan.hpp>
 
 // googletest names the type of a typed test with typeid, and libc++abi has no
@@ -25,7 +45,7 @@
 
 #include "stdlib_interface.hpp"
 
-#include <cmath>
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -52,6 +72,47 @@
 #endif
 
 namespace {
+
+// Fails the build if detection misses a type that the compiler is known to
+// have. These don't use EKNAN_GCC or EKNAN_CLANG, which are part of the
+// detection.
+constexpr bool expects_gcc_types =
+#if defined(__GNUC__) && __GNUC__ >= 13 && !defined(__clang__) && \
+    !defined(__INTEL_COMPILER) && !defined(__NVCOMPILER) &&       \
+    !defined(__EDG__) && defined(__x86_64__) && defined(__linux__)
+    true;
+#else
+    false;
+#endif
+
+constexpr bool expects_clang_types =
+#if defined(__clang__) && __clang_major__ >= 17 && defined(__x86_64__) && \
+    defined(__linux__) && !defined(__apple_build_version__) &&            \
+    !defined(_MSC_VER)
+    true;
+#else
+    false;
+#endif
+
+#ifdef EKNAN_TEST_CHECK_FLOAT16
+static_assert(EKNAN_HAS_FLOAT16 || !(expects_gcc_types || expects_clang_types));
+#endif
+#ifdef EKNAN_TEST_CHECK_FLOAT32
+static_assert(EKNAN_HAS_FLOAT32 || !expects_gcc_types);
+#endif
+#ifdef EKNAN_TEST_CHECK_FLOAT64
+static_assert(EKNAN_HAS_FLOAT64 || !expects_gcc_types);
+#endif
+#ifdef EKNAN_TEST_CHECK_FLOAT128
+static_assert(EKNAN_HAS_FLOAT128 || !expects_gcc_types);
+#endif
+#ifdef EKNAN_TEST_CHECK_BF16
+static_assert(EKNAN_HAS_BF16 || !(expects_gcc_types || expects_clang_types));
+#endif
+#ifdef EKNAN_TEST_CHECK_GNU_FLOAT128
+static_assert(EKNAN_HAS_GNU_FLOAT128 ||
+              !(expects_gcc_types || expects_clang_types));
+#endif
 
 template <typename T>
 using payload_t = eknan::payload_type<T>;
@@ -240,31 +301,53 @@ bool set_quietness(T& value, bool quiet)
 }
 
 template <typename T>
-void expect_nan_kind(const T& value, bool quiet)
+testing::AssertionResult is_nan_of_kind(const T& value, bool quiet)
 {
-    EXPECT_TRUE(stdlib_interface::isnan(value));
-    EXPECT_TRUE(eknan::is_nan(value));
-    EXPECT_EQ(eknan::is_quiet(value), quiet);
-    EXPECT_EQ(eknan::is_signaling(value), !quiet);
+    const bool stdlib_nan = stdlib_interface::isnan(value);
+    const bool nan = eknan::is_nan(value);
+    const bool is_quiet = eknan::is_quiet(value);
+    const bool is_signaling = eknan::is_signaling(value);
+    if (stdlib_nan && nan && is_quiet == quiet && is_signaling == !quiet) {
+        return testing::AssertionSuccess();
+    }
+    return testing::AssertionFailure()
+           << "not a " << quietness_name(quiet)
+           << " NaN: stdlib isnan=" << stdlib_nan << " is_nan=" << nan
+           << " is_quiet=" << is_quiet << " is_signaling=" << is_signaling;
 }
 
 template <typename T, typename Payload>
-void expect_nan(const T& value, bool quiet, Payload payload)
+testing::AssertionResult is_nan_with_payload(const T& value,
+                                             bool quiet,
+                                             Payload payload)
 {
-    expect_nan_kind(value, quiet);
-    EXPECT_TRUE(eknan::get_payload(value) ==
-                static_cast<payload_t<T>>(payload));
+    auto kind = is_nan_of_kind(value, quiet);
+    if (!kind) {
+        return testing::AssertionFailure() << kind.message();
+    }
+    const auto expected = static_cast<payload_t<T>>(payload);
+    if (eknan::get_payload(value) == expected) {
+        return testing::AssertionSuccess();
+    }
+    return testing::AssertionFailure()
+           << "payload is " << to_hex(eknan::get_payload(value))
+           << ", expected " << to_hex(expected);
 }
 
-// Padding is otherwise indeterminate, so comparing it is unreliable
+// Zeroes the padding of both values, which is otherwise indeterminate, before
+// comparing them
 template <typename T>
-void expect_same_bits_ignoring_padding(T& value, T& expected)
+testing::AssertionResult same_bits_ignoring_padding(T& value, T& expected)
 {
-    ASSERT_TRUE(eknan::set_padding(value, 0));
-    ASSERT_TRUE(eknan::set_padding(expected, 0));
-    EXPECT_TRUE(same_bits(value, expected))
-        << to_hex(eknan::get_payload(value)) << " "
-        << to_hex(eknan::get_payload(expected));
+    if (!eknan::set_padding(value, 0) || !eknan::set_padding(expected, 0)) {
+        return testing::AssertionFailure() << "set_padding failed";
+    }
+    if (same_bits(value, expected)) {
+        return testing::AssertionSuccess();
+    }
+    return testing::AssertionFailure()
+           << "bits differ, payloads " << to_hex(eknan::get_payload(value))
+           << " and " << to_hex(eknan::get_payload(expected));
 }
 
 template <typename Tuple>
@@ -294,7 +377,8 @@ TYPED_TEST(MakeNanTest, Default)
         TypeParam value;
         std::memset(&value, 0xff, sizeof(TypeParam));
         make_default_nan(value, quiet);
-        expect_nan(value, quiet, default_payload<TypeParam>(quiet));
+        EXPECT_TRUE(is_nan_with_payload(value, quiet,
+                                        default_payload<TypeParam>(quiet)));
         EXPECT_FALSE(eknan::get_signbit(value));
         EXPECT_EQ(eknan::get_padding(value), 0u);
 
@@ -343,7 +427,7 @@ TYPED_TEST(MakeNanTest, DefaultMatchesPlatformOnIeee2008)
 
         TypeParam expected;
         make_stdlib_nan(expected, quiet);
-        expect_same_bits_ignoring_padding(value, expected);
+        EXPECT_TRUE(same_bits_ignoring_padding(value, expected));
     }
 }
 
@@ -369,11 +453,11 @@ TYPED_TEST(MakeNanTest, WithPayload)
              {payload_t<TypeParam>{32}, max_payload<TypeParam>()}) {
             TypeParam from_integer;
             ASSERT_TRUE(make_nan_of(from_integer, quiet, payload));
-            expect_nan(from_integer, quiet, payload);
+            EXPECT_TRUE(is_nan_with_payload(from_integer, quiet, payload));
 
             TypeParam from_string;
             ASSERT_TRUE(make_nan_of(from_string, quiet, to_hex(payload)));
-            expect_nan(from_string, quiet, payload);
+            EXPECT_TRUE(is_nan_with_payload(from_string, quiet, payload));
         }
     }
 }
@@ -387,7 +471,7 @@ TYPED_TEST(MakeNanTest, ZeroPayload)
         TypeParam value{};
         EXPECT_EQ(make_nan_of(value, quiet, payload_t<TypeParam>{}), is_valid);
         if (is_valid) {
-            expect_nan(value, quiet, 0u);
+            EXPECT_TRUE(is_nan_with_payload(value, quiet, 0u));
         }
         EXPECT_EQ(can_make_nan<TypeParam>(quiet, "0"), is_valid);
     }
@@ -398,6 +482,8 @@ TYPED_TEST(MakeNanTest, PayloadTooLarge)
     const auto too_large = too_large_payload<TypeParam>();
     auto original = static_cast<TypeParam>(1.0);
     ASSERT_TRUE(eknan::set_padding(original, 0));
+    // Wraps around to 1 in a 128-bit accumulator
+    const std::string wraps_around = "0x1" + std::string(33, '0') + "1";
 
     for (const bool quiet : {true, false}) {
         SCOPED_TRACE(quietness_name(quiet));
@@ -407,8 +493,130 @@ TYPED_TEST(MakeNanTest, PayloadTooLarge)
         EXPECT_FALSE(make_nan_of(value, quiet, to_hex(too_large)));
         EXPECT_FALSE(
             make_nan_of(value, quiet, to_hex(max_payload<TypeParam>()) + "0"));
+        EXPECT_FALSE(make_nan_of(value, quiet, wraps_around));
         EXPECT_TRUE(same_bits(value, original));
     }
+}
+
+constexpr bool big_endian =
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    true;
+#else
+    false;
+#endif
+
+// A quiet NaN with a payload whose parts all differ, to catch parts stored in
+// the wrong order. The bytes are written by hand from the definition of each
+// format, from the most to the least significant one.
+struct known_nan {
+    std::uint64_t payload_high;
+    std::uint64_t payload_low;
+    std::vector<unsigned char> bytes;
+};
+
+template <typename T>
+known_nan known_quiet_nan()
+{
+    constexpr auto digits = eknan::detail::float_type_info<T>::format.digits;
+    constexpr bool legacy = legacy_nan_encoding;
+    if constexpr (digits == 11) {
+        // binary16
+        return {0, 0x123, {legacy ? 0x7d : 0x7f, 0x23}};
+    }
+    else if constexpr (digits == 8) {
+        // bfloat16
+        return {0, 0x2a, {0x7f, legacy ? 0xaa : 0xea}};
+    }
+    else if constexpr (digits == 24) {
+        // binary32
+        return {0, 0x123456, {0x7f, legacy ? 0x92 : 0xd2, 0x34, 0x56}};
+    }
+    else if constexpr (digits == 53 || digits == 106) {
+        // binary64, which is also the high double of a double-double
+        return {
+            0,
+            0x123456789abcd,
+            {0x7f, legacy ? 0xf1 : 0xf9, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd}};
+    }
+    else if constexpr (digits == 64) {
+        // x87 and m68k extended, without the padding
+        return {0,
+                0x123456789abcdef0,
+                {0x7f, 0xff, legacy ? 0x92 : 0xd2, 0x34, 0x56, 0x78, 0x9a, 0xbc,
+                 0xde, 0xf0}};
+    }
+    else {
+        static_assert(digits == 113);
+        // binary128
+        return {0x123456789abc,
+                0xdef0112233445566,
+                {0x7f, 0xff, legacy ? 0x12 : 0x92, 0x34, 0x56, 0x78, 0x9a, 0xbc,
+                 0xde, 0xf0, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66}};
+    }
+}
+
+// The bytes of a T in memory, from the bytes of its value
+template <typename T>
+std::vector<unsigned char> object_bytes(std::vector<unsigned char> bytes)
+{
+    constexpr auto digits = eknan::detail::float_type_info<T>::format.digits;
+    if constexpr (digits == 64 && big_endian) {
+        // m68k has its padding after the sign and the exponent
+        bytes.insert(bytes.begin() + 2, 2, 0);
+    }
+    if constexpr (!big_endian) {
+        std::reverse(bytes.begin(), bytes.end());
+    }
+    // Zeroes the x87 padding, or the low double of a double-double
+    bytes.resize(sizeof(T));
+    return bytes;
+}
+
+template <typename T>
+std::vector<unsigned char> bytes_of(const T& value)
+{
+    std::vector<unsigned char> bytes(sizeof(T));
+    std::memcpy(bytes.data(), &value, sizeof(T));
+    return bytes;
+}
+
+template <typename T>
+payload_t<T> join_payload([[maybe_unused]] std::uint64_t high,
+                          std::uint64_t low)
+{
+    using I = payload_t<T>;
+    if constexpr (sizeof(I) > sizeof(std::uint64_t)) {
+        return static_cast<I>((I{high} << 64u) | I{low});
+    }
+    else {
+        return static_cast<I>(low);
+    }
+}
+
+TYPED_TEST(MakeNanTest, KnownBytes)
+{
+    auto known = known_quiet_nan<TypeParam>();
+    const auto payload =
+        join_payload<TypeParam>(known.payload_high, known.payload_low);
+    const auto expected = object_bytes<TypeParam>(known.bytes);
+
+    TypeParam value;
+    ASSERT_TRUE(eknan::make_qnan(value, payload));
+    EXPECT_EQ(bytes_of(value), expected);
+
+    TypeParam from_bytes;
+    std::memcpy(&from_bytes, expected.data(), sizeof(TypeParam));
+    EXPECT_TRUE(eknan::get_payload(from_bytes) == payload);
+
+    eknan::set_signbit(value, true);
+    known.bytes[0] |= 0x80u;
+    auto negative = object_bytes<TypeParam>(known.bytes);
+    if constexpr (eknan::detail::float_type_info<TypeParam>::format.digits ==
+                  106) {
+        // Negating a double-double also negates its low double
+        negative[big_endian ? 8 : 15] = 0x80;
+    }
+    EXPECT_EQ(bytes_of(value), negative);
 }
 
 TEST(NanEncodingTest, KnownBits)
@@ -432,42 +640,93 @@ TEST(NanEncodingTest, KnownBits)
     EXPECT_EQ(bit_cast<std::uint32_t>(negative) & 0xffbfffffu, 0xffaabcdeu);
 }
 
-TEST(MakeNanParsingTest, Valid)
+namespace {
+
+// Whether make_qnan and make_snan both parse str as payload. For payload 0, one
+// of them must reject it, because the NaN would be an infinity.
+testing::AssertionResult parses_as(const char* str, std::uint64_t payload)
 {
-    const std::pair<const char*, std::uint64_t> cases[] = {
-        {"32", 32},         {"1_000", 1000},    {"0x1234", 0x1234},
-        {"0X1234", 0x1234}, {"0xABCD", 0xabcd}, {"0xabcdef", 0xabcdef},
-        {"01234", 01234},   {"0x_1_f", 0x1f},   {"0_17", 017},
-        {"1_", 1},          {"1__2", 12},       {"0x_1_2_", 0x12},
-        {"0X__f", 0xf},     {"0_7", 7},         {"0__7_", 7},
-        {"0", 0},           {"0_", 0},          {"0__0", 0},
-        {"0x_0", 0},        {"0x0_", 0},
-    };
-    for (const auto& [str, payload] : cases) {
-        for (const bool quiet : {true, false}) {
-            SCOPED_TRACE(std::string{str} + ' ' + quietness_name(quiet));
-            if (payload == 0 && zero_payload_is_infinity(quiet)) {
-                EXPECT_FALSE(can_make_nan<double>(quiet, str));
-                continue;
+    for (const bool quiet : {true, false}) {
+        double value{};
+        const bool made = make_nan_of(value, quiet, str);
+        const bool is_valid = payload != 0 || !zero_payload_is_infinity(quiet);
+        if (made != is_valid) {
+            return testing::AssertionFailure()
+                   << quietness_name(quiet) << " \"" << str << "\" was "
+                   << (made ? "accepted" : "rejected");
+        }
+        if (made) {
+            auto result = is_nan_with_payload(value, quiet, payload);
+            if (!result) {
+                return result << " for \"" << str << '"';
             }
-            double value;
-            ASSERT_TRUE(make_nan_of(value, quiet, str));
-            expect_nan(value, quiet, payload);
         }
     }
+    return testing::AssertionSuccess();
+}
+
+testing::AssertionResult is_rejected(const char* str)
+{
+    for (const bool quiet : {true, false}) {
+        if (can_make_nan<double>(quiet, str)) {
+            return testing::AssertionFailure() << quietness_name(quiet) << " \""
+                                               << str << "\" was accepted";
+        }
+    }
+    return testing::AssertionSuccess();
+}
+
+}  // namespace
+
+TEST(MakeNanParsingTest, Valid)
+{
+    EXPECT_TRUE(parses_as("32", 32));
+    EXPECT_TRUE(parses_as("1_000", 1000));
+    EXPECT_TRUE(parses_as("0x1234", 0x1234));
+    EXPECT_TRUE(parses_as("0X1234", 0x1234));
+    EXPECT_TRUE(parses_as("0xABCD", 0xabcd));
+    EXPECT_TRUE(parses_as("0xabcdef", 0xabcdef));
+    EXPECT_TRUE(parses_as("01234", 01234));
+    EXPECT_TRUE(parses_as("0x_1_f", 0x1f));
+    EXPECT_TRUE(parses_as("0_17", 017));
+    EXPECT_TRUE(parses_as("1_", 1));
+    EXPECT_TRUE(parses_as("1__2", 12));
+    EXPECT_TRUE(parses_as("0x_1_2_", 0x12));
+    EXPECT_TRUE(parses_as("0X__f", 0xf));
+    EXPECT_TRUE(parses_as("0_7", 7));
+    EXPECT_TRUE(parses_as("0__7_", 7));
+    EXPECT_TRUE(parses_as("0", 0));
+    EXPECT_TRUE(parses_as("0_", 0));
+    EXPECT_TRUE(parses_as("0__0", 0));
+    EXPECT_TRUE(parses_as("0x_0", 0));
+    EXPECT_TRUE(parses_as("0x0_", 0));
 }
 
 TEST(MakeNanParsingTest, Invalid)
 {
-    for (const char* str :
-         {"",     "_",     "__",    "0x_",     "0x",    "0X",  "_1", "_0",
-          "_010", "_0x12", "0_x12", "__0X_f",  "-1",    "+1",  " 1", "1 ",
-          "1.0",  "12a",   "1f",    "Foo_Bar", "0x12g", "089", "x"}) {
-        for (const bool quiet : {true, false}) {
-            SCOPED_TRACE(std::string{str} + ' ' + quietness_name(quiet));
-            EXPECT_FALSE(can_make_nan<double>(quiet, str));
-        }
-    }
+    EXPECT_TRUE(is_rejected(""));
+    EXPECT_TRUE(is_rejected("_"));
+    EXPECT_TRUE(is_rejected("__"));
+    EXPECT_TRUE(is_rejected("0x_"));
+    EXPECT_TRUE(is_rejected("0x"));
+    EXPECT_TRUE(is_rejected("0X"));
+    EXPECT_TRUE(is_rejected("_1"));
+    EXPECT_TRUE(is_rejected("_0"));
+    EXPECT_TRUE(is_rejected("_010"));
+    EXPECT_TRUE(is_rejected("_0x12"));
+    EXPECT_TRUE(is_rejected("0_x12"));
+    EXPECT_TRUE(is_rejected("__0X_f"));
+    EXPECT_TRUE(is_rejected("-1"));
+    EXPECT_TRUE(is_rejected("+1"));
+    EXPECT_TRUE(is_rejected(" 1"));
+    EXPECT_TRUE(is_rejected("1 "));
+    EXPECT_TRUE(is_rejected("1.0"));
+    EXPECT_TRUE(is_rejected("12a"));
+    EXPECT_TRUE(is_rejected("1f"));
+    EXPECT_TRUE(is_rejected("Foo_Bar"));
+    EXPECT_TRUE(is_rejected("0x12g"));
+    EXPECT_TRUE(is_rejected("089"));
+    EXPECT_TRUE(is_rejected("x"));
 }
 
 TEST(MakeNanParsingTest, StringTypes)
@@ -509,7 +768,7 @@ TYPED_TEST(PayloadTest, SetPayload)
                  {payload_t<TypeParam>{42}, payload_t<TypeParam>{48},
                   max_payload<TypeParam>()}) {
                 EXPECT_TRUE(eknan::set_payload(value, payload));
-                expect_nan(value, quiet, payload);
+                EXPECT_TRUE(is_nan_with_payload(value, quiet, payload));
                 EXPECT_EQ(stdlib_interface::signbit(value), negative);
             }
         }
@@ -525,7 +784,7 @@ TYPED_TEST(PayloadTest, SetPayload_Zero)
         TypeParam value;
         ASSERT_TRUE(make_nan_of(value, quiet, 48u));
         EXPECT_EQ(eknan::set_payload(value, 0u), is_valid);
-        expect_nan(value, quiet, is_valid ? 0u : 48u);
+        EXPECT_TRUE(is_nan_with_payload(value, quiet, is_valid ? 0u : 48u));
     }
 }
 
@@ -536,7 +795,7 @@ TYPED_TEST(PayloadTest, SetPayload_TooLarge)
     ASSERT_TRUE(eknan::make_qnan(value, 48u));
     EXPECT_FALSE(eknan::set_payload(value, too_large_payload<TypeParam>()));
     EXPECT_FALSE(eknan::set_payload(value, static_cast<I>(~I{})));
-    expect_nan(value, true, 48u);
+    EXPECT_TRUE(is_nan_with_payload(value, true, 48u));
 }
 
 // Payloads of another integer type than payload_type<float>, which is 32-bit
@@ -556,7 +815,7 @@ TEST(IntegerPayloadTest, TooLarge)
     EXPECT_FALSE(eknan::make_qnan(value, large));
     EXPECT_FALSE(eknan::set_payload(value, large));
 
-    expect_nan(value, true, 48u);
+    EXPECT_TRUE(is_nan_with_payload(value, true, 48u));
 }
 
 TEST(IntegerPayloadTest, Negative)
@@ -575,18 +834,18 @@ TEST(IntegerPayloadTest, Negative)
     EXPECT_FALSE(eknan::make_qnan(value, eknan::detail::int128_builtin{-1}));
 #endif
 
-    expect_nan(value, true, 48u);
+    EXPECT_TRUE(is_nan_with_payload(value, true, 48u));
 }
 
 TEST(IntegerPayloadTest, Valid)
 {
     float value;
     EXPECT_TRUE(eknan::make_qnan(value, std::uint64_t{0x3fffff}));
-    expect_nan(value, true, 0x3fffffu);
+    EXPECT_TRUE(is_nan_with_payload(value, true, 0x3fffffu));
     EXPECT_TRUE(eknan::make_snan(value, 32));
-    expect_nan(value, false, 32u);
+    EXPECT_TRUE(is_nan_with_payload(value, false, 32u));
     EXPECT_TRUE(eknan::set_payload(value, eknan::detail::uint128_t{33u}));
-    expect_nan(value, false, 33u);
+    EXPECT_TRUE(is_nan_with_payload(value, false, 33u));
 
     // A literal 0 is an integer, not a null pointer
     EXPECT_EQ(eknan::make_qnan(value, 0), !legacy_nan_encoding);
@@ -708,7 +967,7 @@ TYPED_TEST(SignbitTest, SetSignbit)
             eknan::set_signbit(value, negative);
             EXPECT_EQ(eknan::get_signbit(value), negative);
             EXPECT_EQ(stdlib_interface::signbit(value), negative);
-            expect_nan(value, quiet, 32u);
+            EXPECT_TRUE(is_nan_with_payload(value, quiet, 32u));
         }
     }
 }
@@ -733,7 +992,7 @@ TYPED_TEST(SignbitTest, SetSignbit_NonNan)
             eknan::set_signbit(actual, negative);
 
             EXPECT_EQ(eknan::get_signbit(actual), negative);
-            expect_same_bits_ignoring_padding(actual, expected);
+            EXPECT_TRUE(same_bits_ignoring_padding(actual, expected));
         }
     }
 }
@@ -752,7 +1011,7 @@ TYPED_TEST(QuietTest, IsQuiet)
             TypeParam value;
             make_stdlib_nan(value, quiet);
             eknan::set_signbit(value, negative);
-            expect_nan_kind(value, quiet);
+            EXPECT_TRUE(is_nan_of_kind(value, quiet));
         }
     }
 }
@@ -768,7 +1027,7 @@ TYPED_TEST(QuietTest, SetQuietness)
             eknan::set_signbit(value, true);
 
             EXPECT_TRUE(set_quietness(value, to_quiet));
-            expect_nan(value, to_quiet, 32u);
+            EXPECT_TRUE(is_nan_with_payload(value, to_quiet, 32u));
             EXPECT_TRUE(eknan::get_signbit(value));
         }
     }
@@ -785,7 +1044,7 @@ TYPED_TEST(QuietTest, SetQuietness_ZeroPayload)
 
         EXPECT_EQ(set_quietness(value, to_quiet),
                   !zero_payload_is_infinity(to_quiet));
-        expect_nan(value, from_quiet, 0u);
+        EXPECT_TRUE(is_nan_with_payload(value, from_quiet, 0u));
     }
 }
 
@@ -905,22 +1164,43 @@ TEST(X87PaddingTest, Layout)
 }
 #endif
 
+#if defined(__LDBL_MANT_DIG__) && __LDBL_MANT_DIG__ == 106
+TEST(DoubleDoubleTest, SetPayloadZeroesLowDouble)
+{
+    long double value;
+    eknan::make_qnan(value);
+    double parts[2];
+    std::memcpy(parts, &value, sizeof(value));
+    parts[1] = 1.0;
+    std::memcpy(&value, parts, sizeof(value));
+
+    ASSERT_TRUE(eknan::set_payload(value, 42u));
+    std::memcpy(parts, &value, sizeof(value));
+    EXPECT_EQ(bit_cast<std::uint64_t>(parts[1]), 0u);
+}
+#endif
+
 // Checks is_nan and get_signbit against the standard library, over bit
 // patterns with and without an all-ones exponent
 template <typename F, typename Bits>
-void check_against_std(Bits bits)
+testing::AssertionResult agrees_with_std(Bits bits)
 {
     static_assert(sizeof(F) == sizeof(Bits));
     F value;
     std::memcpy(&value, &bits, sizeof(F));
-    EXPECT_EQ(eknan::is_nan(value), stdlib_interface::isnan(value))
-        << std::hex << bits;
-    EXPECT_EQ(eknan::get_signbit(value), stdlib_interface::signbit(value))
-        << std::hex << bits;
+    const bool nan = eknan::is_nan(value);
+    const bool negative = eknan::get_signbit(value);
+    if (nan == stdlib_interface::isnan(value) &&
+        negative == stdlib_interface::signbit(value)) {
+        return testing::AssertionSuccess();
+    }
+    return testing::AssertionFailure()
+           << "bits " << std::hex << bits << ": is_nan=" << nan
+           << " get_signbit=" << negative << " disagree with the stdlib";
 }
 
 template <typename F, typename Bits>
-void check_against_std_sampled(Bits exponent_mask)
+testing::AssertionResult sampled_bits_agree_with_std(Bits exponent_mask)
 {
     // splitmix64
     std::uint64_t state = 0x9e3779b97f4a7c15u;
@@ -932,40 +1212,55 @@ void check_against_std_sampled(Bits exponent_mask)
     };
     for (int i = 0; i < 10000; ++i) {
         const auto bits = next();
-        check_against_std<F>(bits);
-        check_against_std<F>(static_cast<Bits>(bits | exponent_mask));
+        auto result = agrees_with_std<F>(bits);
+        if (!result) {
+            return testing::AssertionFailure() << result.message();
+        }
+        result = agrees_with_std<F>(static_cast<Bits>(bits | exponent_mask));
+        if (!result) {
+            return testing::AssertionFailure() << result.message();
+        }
     }
+    return testing::AssertionSuccess();
 }
 
 TEST(StdAgreementTest, Float)
 {
-    check_against_std_sampled<float, std::uint32_t>(0x7f800000u);
+    EXPECT_TRUE(
+        (sampled_bits_agree_with_std<float, std::uint32_t>(0x7f800000u)));
 }
 
 TEST(StdAgreementTest, Double)
 {
-    check_against_std_sampled<double, std::uint64_t>(0x7ff0000000000000u);
+    EXPECT_TRUE((sampled_bits_agree_with_std<double, std::uint64_t>(
+        0x7ff0000000000000u)));
 }
 
+#if EKNAN_HAS_FLOAT16 || EKNAN_HAS_BF16
 template <typename F>
-void check_against_std_exhaustive()
+testing::AssertionResult all_bits_agree_with_std()
 {
     for (std::uint32_t bits = 0; bits <= 0xffffu; ++bits) {
-        check_against_std<F>(static_cast<std::uint16_t>(bits));
+        auto result = agrees_with_std<F>(static_cast<std::uint16_t>(bits));
+        if (!result) {
+            return testing::AssertionFailure() << result.message();
+        }
     }
+    return testing::AssertionSuccess();
 }
+#endif
 
 #if EKNAN_HAS_FLOAT16
 TEST(StdAgreementTest, Float16_Exhaustive)
 {
-    check_against_std_exhaustive<_Float16>();
+    EXPECT_TRUE(all_bits_agree_with_std<_Float16>());
 }
 #endif
 
 #if EKNAN_HAS_BF16
 TEST(StdAgreementTest, BFloat16_Exhaustive)
 {
-    check_against_std_exhaustive<__bf16>();
+    EXPECT_TRUE(all_bits_agree_with_std<__bf16>());
 }
 #endif
 
