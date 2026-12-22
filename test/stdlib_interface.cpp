@@ -240,6 +240,20 @@ void copy_nan(T& out, bool quiet)
         }
     }
 #endif
+#ifdef __SH_FPU_ANY__
+    // GCC versions with bug 111814 generate NaNs with the wrong encoding
+    if constexpr (sizeof(T) == sizeof(std::uint32_t)) {
+        const std::uint32_t bits = quiet ? 0x7fbfffffu : 0x7fc00000u;
+        std::memcpy(&out, &bits, sizeof(T));
+    }
+    else {
+        static_assert(sizeof(T) == sizeof(std::uint64_t));
+        const std::uint64_t bits =
+            quiet ? 0x7ff7ffffffffffffu : 0x7ff8000000000000u;
+        std::memcpy(&out, &bits, sizeof(T));
+    }
+    return;
+#endif
     if constexpr (has_std_support<T>) {
         static constexpr T quiet_value = std::numeric_limits<T>::quiet_NaN();
         static constexpr T signaling_value =

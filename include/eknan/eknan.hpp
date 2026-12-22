@@ -121,10 +121,19 @@
 #define EKNAN_HPPA 0
 #endif
 
+// SuperH with an FPU
+#ifdef __SH_FPU_ANY__
+#define EKNAN_SH_FPU 1
+#else
+#define EKNAN_SH_FPU 0
+#endif
+
 // Detect legacy (pre-IEEE 754-2008) NaN encoding,
 // where the quiet bit is 0 in a quiet NaN.
-// Used by MIPS without NaN2008, and PA-RISC.
-#if (EKNAN_MIPS && !defined(__mips_nan2008)) || EKNAN_HPPA
+// Used by MIPS without NaN2008, PA-RISC, and SuperH.
+// GCC versions with bug 111814 generate IEEE 754-2008 NaNs for SuperH,
+// but its FPU has the legacy encoding.
+#if (EKNAN_MIPS && !defined(__mips_nan2008)) || EKNAN_HPPA || EKNAN_SH_FPU
 #define EKNAN_HAS_LEGACY_NAN_ENCODING 1
 #else
 #define EKNAN_HAS_LEGACY_NAN_ENCODING 0
@@ -1223,8 +1232,8 @@ template <typename F,
  * Payload of the default quiet NaN, the one `make_qnan(out)` gives.
  *
  * The same on every platform: 0, except with the legacy NaN encoding (pre-2008
- * MIPS, PA-RISC), where payload 0 would make an infinity, and only the top
- * payload bit is set instead.
+ * MIPS, PA-RISC, SuperH), where payload 0 would make an infinity, and only the
+ * top payload bit is set instead.
  */
 template <typename F,
           std::enable_if_t<detail::is_supported_float_type<F>>* = nullptr>
@@ -1238,7 +1247,7 @@ template <typename F,
  *
  * The same on every platform: only the top payload bit is set, because payload
  * 0 would make an infinity, except with the legacy NaN encoding (pre-2008 MIPS,
- * PA-RISC), where it's 0.
+ * PA-RISC, SuperH), where it's 0.
  */
 template <typename F,
           std::enable_if_t<detail::is_supported_float_type<F>>* = nullptr>

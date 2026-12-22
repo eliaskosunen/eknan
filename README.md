@@ -58,7 +58,7 @@ In a NaN, the fraction is split into two parts:
 
 * The most significant bit is the *quiet bit*, which tells whether the NaN is
   quiet or signaling. Since IEEE 754-2008, a set quiet bit means a quiet NaN.
-  Some older architectures (pre-2008 MIPS, PA-RISC) use the opposite
+  Some older architectures (pre-2008 MIPS, PA-RISC, SuperH) use the opposite
   convention.
 * The remaining bits are the *payload*, which the hardware generally
   doesn't interpret.
@@ -107,7 +107,7 @@ quiet bit, and double-double (a pair of `double`s) is a NaN if its high
   * `__float128` (GCC and Clang)
 * Portable
   * Handles both the IEEE 754-2008 NaN encoding, and the legacy encoding
-    with an inverted quiet bit (pre-2008 MIPS, PA-RISC)
+    with an inverted quiet bit (pre-2008 MIPS, PA-RISC, SuperH)
   * Handles both byte orders, and platforms without `__int128`
   * Tested in CI on x86, x86-64, arm (v5 and v7), aarch64, riscv64,
     loongarch64, ppc, ppc64(le), s390x, sparc64, m68k, sh4, hppa, and MIPS
@@ -157,8 +157,8 @@ copies of `std::numeric_limits<F>` NaNs, which vary between compilers and
 standard libraries.
 The quiet NaN has payload 0, and the signaling NaN has only the top payload bit
 set, because payload 0 would make it an infinity.
-With the legacy NaN encoding (pre-2008 MIPS, PA-RISC), it's the other way
-around.
+With the legacy NaN encoding (pre-2008 MIPS, PA-RISC, SuperH), it's the other
+way around.
 On x86 and ARM, these have the same bits as `numeric_limits` NaNs (except for
 MSVC's signaling NaN, which has payload 1).
 

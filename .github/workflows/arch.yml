@@ -38,7 +38,6 @@ jobs:
       matrix:
         include:
           # Little-endian, IEEE 754-2008 NaNs
-          - { target: sh4, type: Debug }
           - { target: i686, type: Debug }
           - { target: i686, type: Release }
           - { target: armv5, type: Debug }
@@ -63,6 +62,7 @@ jobs:
 
           # Legacy NaN encodings (quiet bit inverted)
           - { target: hppa, type: Debug }
+          - { target: sh4, type: Debug }
           - { target: mips, type: Debug }
           - { target: mips64el, type: Debug }
           - { target: mips64el, type: Release }

@@ -177,7 +177,7 @@ std::vector<T> non_nan_values()
 
 // A NaN with an all-zero payload is an infinity when its quiet bit is 0 too:
 // a signaling NaN with the IEEE 754-2008 encoding, and a quiet NaN with the
-// legacy (MIPS, PA-RISC) encoding
+// legacy (MIPS, PA-RISC, SuperH) encoding
 constexpr bool legacy_nan_encoding = EKNAN_HAS_LEGACY_NAN_ENCODING;
 
 constexpr bool zero_payload_is_infinity(bool quiet)
