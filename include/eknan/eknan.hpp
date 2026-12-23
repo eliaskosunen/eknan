@@ -338,7 +338,7 @@ struct uint128_polyfill {
 
     // Truncates like a conversion from unsigned __int128
     template <typename T,
-              std::enable_if_t<std::is_integral_v<T> &&
+              std::enable_if_t<std::is_integral_v<T> && sizeof(T) <= 8 &&
                                !std::is_same_v<T, bool>>* = nullptr>
     constexpr explicit operator T() const noexcept
     {
@@ -504,9 +504,6 @@ namespace detail {
 // __extension__ silences -Wpedantic
 __extension__ typedef unsigned __int128 uint128_builtin;
 __extension__ typedef __int128 int128_builtin;
-#endif
-
-#if EKNAN_HAS_INT128
 using uint128_t = uint128_builtin;
 #else
 using uint128_t = uint128_polyfill;
