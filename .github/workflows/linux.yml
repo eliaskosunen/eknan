@@ -89,6 +89,50 @@ jobs:
       - name: Test
         run: ctest --timeout 300 --test-dir build --output-on-failure
 
+  # Use eknan from another project, installed and as a subproject
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Set up CMake and Ninja
+        uses: lukka/get-cmake@latest
+
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install 32-bit libraries
+        run: |
+          sudo apt-get update -yq
+          ${APT_INSTALL} g++-multilib
+
+      - name: Install eknan
+        run: |
+          cmake -S . -B build -G Ninja \
+                -DEKNAN_BUILD_TESTS=OFF \
+                -DCMAKE_INSTALL_PREFIX="$PWD/prefix"
+          cmake --install build
+
+      - name: Use the installed package
+        run: |
+          cmake -S test/package -B build-package -G Ninja -DCMAKE_PREFIX_PATH="$PWD/prefix"
+          cmake --build build-package --verbose
+          ctest --test-dir build-package --output-on-failure
+
+      # The package doesn't depend on the pointer size
+      - name: Use the installed package in a 32-bit build
+        run: |
+          cmake -S test/package -B build-package-32 -G Ninja \
+                -DCMAKE_PREFIX_PATH="$PWD/prefix" -DCMAKE_CXX_FLAGS=-m32
+          cmake --build build-package-32 --verbose
+          ctest --test-dir build-package-32 --output-on-failure
+
+      - name: Use as a subproject
+        run: |
+          cmake -S test/package -B build-subproject -G Ninja -DEKNAN_SOURCE_DIR="$PWD"
+          cmake --build build-subproject --verbose
+          ctest --test-dir build-subproject --output-on-failure
+
   # The oldest compilers available, through Docker.
   # These images have no working `apt` (Debian Stretch/9 and Buster/10 are past EOL),
   # so CMake (the oldest supported version) and Ninja are downloaded separately.
