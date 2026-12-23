@@ -59,12 +59,18 @@ jobs:
           - { os: 26.04, cxx: clang++-22, std: 17, type: Debug }
 
           # Newest compilers: newest standards, and optimized builds
+          - { os: 26.04, cxx: g++-15, std: 20, type: Debug }
           - { os: 26.04, cxx: g++-15, std: 23, type: Debug }
           - { os: 26.04, cxx: g++-15, std: 26, type: Debug }
           - { os: 26.04, cxx: g++-15, std: 17, type: Release }
+          - { os: 26.04, cxx: clang++-22, std: 20, type: Debug }
           - { os: 26.04, cxx: clang++-22, std: 23, type: Debug }
           - { os: 26.04, cxx: clang++-22, std: 26, type: Debug }
           - { os: 26.04, cxx: clang++-22, std: 17, type: Release }
+
+          # Strict mode (-std=c++NN, instead of -std=gnu++NN)
+          - { os: 26.04, cxx: g++-15, std: 17, type: Debug, extensions: 'OFF' }
+          - { os: 26.04, cxx: clang++-22, std: 17, type: Debug, extensions: 'OFF' }
 
     env:
       CXX: ${{ matrix.cxx }}
@@ -81,7 +87,8 @@ jobs:
           cmake -S . -B build -G Ninja \
                 -DEKNAN_WERROR=ON \
                 -DCMAKE_BUILD_TYPE=${{ matrix.type }} \
-                -DCMAKE_CXX_STANDARD=${{ matrix.std }}
+                -DCMAKE_CXX_STANDARD=${{ matrix.std }} \
+                -DCMAKE_CXX_EXTENSIONS=${{ matrix.extensions == 'OFF' && 'OFF' || 'ON' }}
 
       - name: Build
         run: cmake --build build --verbose -- -k 0
