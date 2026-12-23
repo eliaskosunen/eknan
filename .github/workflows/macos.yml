@@ -54,7 +54,8 @@ jobs:
           - { os: 26-intel, cxx: brew-clang++, std: 17, type: Debug }
 
           # GCC, on arm64.
-          # Optimized, to work around a GCC bug on macOS.
+          # Optimized, because debug builds with Homebrew GCC 15.3 hit GCC bug
+          # 126723, which can corrupt string literals.
           - { os: 26, cxx: g++-15, std: 17, type: RelWithDebInfo }
           - { os: 26, cxx: g++-15, std: 23, type: RelWithDebInfo }
           - { os: 15, cxx: g++-15, std: 17, type: RelWithDebInfo }
@@ -72,6 +73,7 @@ jobs:
       - name: Set up Homebrew Clang
         if: ${{ matrix.cxx == 'brew-clang++' }}
         run: |
+          brew install llvm
           llvm_root="$(brew --prefix llvm)"
           {
             echo "CXX=clang++"
@@ -86,6 +88,10 @@ jobs:
                 -DEKNAN_WERROR=ON \
                 -DCMAKE_BUILD_TYPE=${{ matrix.type }} \
                 -DCMAKE_CXX_STANDARD=${{ matrix.std }}
+
+      - name: Check that the compiler is upstream Clang
+        if: ${{ matrix.cxx == 'brew-clang++' }}
+        run: grep 'CMAKE_CXX_COMPILER_ID "Clang"' build/CMakeFiles/*/CMakeCXXCompiler.cmake
 
       - name: Build
         run: cmake --build build --verbose -- -k 0
