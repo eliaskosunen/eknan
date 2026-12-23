@@ -50,11 +50,11 @@ jobs:
           - { os: 26, cxx: clang++, std: 17, type: Release }
           - { os: 26-intel, cxx: clang++, std: 17, type: Release }
 
-          # Homebrew (upstream) Clang, with its own libc++
+          # Homebrew (upstream) Clang, with its own libc++.
+          # Only on arm64, because Homebrew has no LLVM binaries for Intel Macs.
           - { os: 26, cxx: brew-clang++, std: 17, type: Debug }
           - { os: 26, cxx: brew-clang++, std: 23, type: Debug }
           - { os: 26, cxx: brew-clang++, std: 17, type: Release }
-          - { os: 26-intel, cxx: brew-clang++, std: 17, type: Debug }
 
           # GCC, on arm64.
           # Optimized, because debug builds with Homebrew GCC 15.3 hit GCC bug
