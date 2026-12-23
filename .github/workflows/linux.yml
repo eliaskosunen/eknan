@@ -23,15 +23,18 @@ on:
       - '**/CMakeLists.txt'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref_name }}-${{ github.ref_type == 'branch' && github.sha }}-${{ github.event_name == 'workflow_dispatch' }}-${{ github.event_name == 'schedule' }}-${{ github.event.schedule }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ github.ref == 'refs/heads/master' && format('-{0}', github.sha) || '' }}-${{ github.event_name }}
   cancel-in-progress: true
 
 env:
   APT_INSTALL: |
     sudo apt-get install
       -yq --no-install-suggests --no-install-recommends
-      --allow-unauthenticated --allow-downgrades --allow-change-held-packages
+      --allow-downgrades --allow-change-held-packages
   DEBIAN_FRONTEND: noninteractive
 
 jobs:
@@ -232,7 +235,7 @@ jobs:
       # The libc++ from apt on 24.04 is v18
       - name: Install libc++
         run: |
-          sudo apt-get --allow-unauthenticated -yq update
+          sudo apt-get update -yq
           ${APT_INSTALL} libc++-dev libc++abi-dev
 
       - name: Run CMake

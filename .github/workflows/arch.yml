@@ -23,8 +23,11 @@ on:
       - '**/CMakeLists.txt'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref_name }}-${{ github.ref_type == 'branch' && github.sha }}-${{ github.event_name == 'workflow_dispatch' }}-${{ github.event_name == 'schedule' }}-${{ github.event.schedule }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ github.ref == 'refs/heads/master' && format('-{0}', github.sha) || '' }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -77,7 +80,7 @@ jobs:
           sudo apt-get install -yq ninja-build
 
       - name: Set up cross-compilation environment
-        uses: eliaskosunen/cross-compile-action@master
+        uses: eliaskosunen/cross-compile-action@v1
         with:
           target: ${{ matrix.target }}
           compiler: ${{ matrix.compiler || 'auto' }}
