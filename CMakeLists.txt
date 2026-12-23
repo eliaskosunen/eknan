@@ -29,6 +29,11 @@ else()
     set(EKNAN_IS_TOP_LEVEL ${PROJECT_IS_TOP_LEVEL})
 endif()
 
+# Projects that use eknan keep their own setting
+if(EKNAN_IS_TOP_LEVEL AND NOT DEFINED CMAKE_CXX_EXTENSIONS)
+    set(CMAKE_CXX_EXTENSIONS OFF)
+endif()
+
 option(EKNAN_BUILD_TESTS "Build tests" ${EKNAN_IS_TOP_LEVEL})
 option(EKNAN_USE_EXTERNAL_GTEST "Use external GTest instead of FetchContent" OFF)
 option(EKNAN_WERROR "Treat warnings in the tests as errors" OFF)

@@ -71,9 +71,10 @@ jobs:
           - { os: 26.04, cxx: clang++-22, std: 26, type: Debug }
           - { os: 26.04, cxx: clang++-22, std: 17, type: Release }
 
-          # Strict mode (-std=c++NN, instead of -std=gnu++NN)
-          - { os: 26.04, cxx: g++-15, std: 17, type: Debug, extensions: 'OFF' }
-          - { os: 26.04, cxx: clang++-22, std: 17, type: Debug, extensions: 'OFF' }
+          # With compiler extensions (-std=gnu++NN), CMake's default for users
+          - { os: 26.04, cxx: g++-15, std: 17, type: Debug, extensions: 'ON' }
+          - { os: 26.04, cxx: g++-15, std: 23, type: Debug, extensions: 'ON' }
+          - { os: 26.04, cxx: clang++-22, std: 17, type: Debug, extensions: 'ON' }
 
     env:
       CXX: ${{ matrix.cxx }}
@@ -91,7 +92,7 @@ jobs:
                 -DEKNAN_WERROR=ON \
                 -DCMAKE_BUILD_TYPE=${{ matrix.type }} \
                 -DCMAKE_CXX_STANDARD=${{ matrix.std }} \
-                -DCMAKE_CXX_EXTENSIONS=${{ matrix.extensions == 'OFF' && 'OFF' || 'ON' }}
+                -DCMAKE_CXX_EXTENSIONS=${{ matrix.extensions || 'OFF' }}
 
       - name: Build
         run: cmake --build build --verbose -- -k 0
