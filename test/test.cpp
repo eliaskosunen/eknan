@@ -1013,6 +1013,15 @@ TEST(IsNanTest, X87PseudoNan)
     EXPECT_TRUE(eknan::set_payload(pseudo_nan, 33u));
     EXPECT_TRUE(has_integer_bit(pseudo_nan));
     EXPECT_TRUE(stdlib_interface::isnan(pseudo_nan));
+
+    // So do set_quiet and set_signaling
+    clear_integer_bit(pseudo_nan);
+    EXPECT_TRUE(eknan::set_quiet(pseudo_nan));
+    EXPECT_TRUE(has_integer_bit(pseudo_nan));
+    clear_integer_bit(pseudo_nan);
+    EXPECT_TRUE(eknan::set_signaling(pseudo_nan));
+    EXPECT_TRUE(has_integer_bit(pseudo_nan));
+    EXPECT_EQ(payload_of(pseudo_nan), 33u);
 }
 #endif
 

@@ -542,6 +542,7 @@ constexpr unsigned low_bits_mask(int count)
 
 // `digits` matches std::numeric_limits<F>::digits: the payload, the quiet bit,
 // and the leading significand bit (implicit, except in x87 80-bit).
+// For double-double, it's that of both doubles together.
 //
 // set_payload masks the payload to each field's width. The payload has
 // already been range-checked, so the masks only show -Wconversion that the
@@ -1108,6 +1109,11 @@ bool set_quiet_bit(F& value, bool quiet)
         return false;
     }
     nan_fields(r).quiet_nan = quiet_bit_for(quiet) & 1u;
+    if constexpr (std::is_same_v<nan_repr_for<F>, nan_repr_f80>) {
+        // Hardware treats a pseudo-NaN as an invalid operand,
+        // even if it's quiet
+        r.one = 1;
+    }
     store_repr(value, r);
     return true;
 }
@@ -1590,6 +1596,7 @@ template <typename F,
 
 /**
  * Turns the NaN `value` into a quiet NaN, keeping its sign and payload.
+ * For the x87 80-bit `long double`, sets the integer bit of a pseudo-NaN.
  *
  * Returns `false`, leaving `value` unchanged, if it isn't a NaN, or if the
  * result would be an infinity (payload 0 with the legacy NaN encoding).
@@ -1603,6 +1610,7 @@ template <typename F,
 
 /**
  * Turns the NaN `value` into a signaling NaN, keeping its sign and payload.
+ * For the x87 80-bit `long double`, sets the integer bit of a pseudo-NaN.
  *
  * Returns `false`, leaving `value` unchanged, if it isn't a NaN, or if the
  * result would be an infinity (payload 0 with the IEEE 754-2008 NaN
