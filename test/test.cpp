@@ -46,6 +46,7 @@
 #include "stdlib_interface.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -207,8 +208,10 @@ struct finite_limits<T,
     static constexpr T denorm_min = std::numeric_limits<T>::denorm_min();
 };
 
+// Not a std::vector, because GCC expects operator new to align a _Float128 to
+// 16 bytes, but on 32-bit MinGW, it aligns only to 8
 template <typename T>
-std::vector<T> non_nan_values()
+std::array<T, 11> non_nan_values()
 {
     using limits = finite_limits<T>;
 
@@ -223,12 +226,21 @@ std::vector<T> non_nan_values()
     copy_bits(lowest, limits::max);
     stdlib_interface::set_sign(lowest, true);
 
-    // 1.5 has the top bit of the fraction (the quiet bit, in a NaN) set
-    std::vector<T> values{
-        static_cast<T>(0.0), negative_zero, static_cast<T>(1.0),
-        static_cast<T>(1.5), inf,           negative_inf,
-        limits::max,         lowest,        limits::min,
-        limits::denorm_min};
+    // 1.5 has the top bit of the fraction (the quiet bit, in a NaN) set.
+    // In a double-double, the low double of the last value is nonzero, and has
+    // the same sign as the high double.
+    std::array<T, 11> values{
+        static_cast<T>(0.0),
+        negative_zero,
+        static_cast<T>(1.0),
+        static_cast<T>(1.5),
+        inf,
+        negative_inf,
+        limits::max,
+        lowest,
+        limits::min,
+        limits::denorm_min,
+        static_cast<T>(static_cast<T>(1.0) + power_of_two<T>(-60))};
     // Padding is otherwise indeterminate, so comparing it is unreliable
     for (auto& value : values) {
         EXPECT_TRUE(eknan::set_padding(value, 0));
@@ -974,11 +986,7 @@ TYPED_TEST(SignbitTest, SetSignbit)
 
 TYPED_TEST(SignbitTest, SetSignbit_NonNan)
 {
-    auto values = non_nan_values<TypeParam>();
-    // In a double-double, the low double of this is nonzero, and has the same
-    // sign as the high double
-    values.push_back(static_cast<TypeParam>(static_cast<TypeParam>(1.0) +
-                                            power_of_two<TypeParam>(-60)));
+    const auto values = non_nan_values<TypeParam>();
     for (std::size_t i = 0; i < values.size(); ++i) {
         for (const bool negative : {true, false}) {
             SCOPED_TRACE(std::to_string(i) +
