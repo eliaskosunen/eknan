@@ -22,7 +22,7 @@
 #include <type_traits>
 
 #define EKNAN_VERSION_MAJOR 0
-#define EKNAN_VERSION_MINOR 1
+#define EKNAN_VERSION_MINOR 2
 #define EKNAN_VERSION_PATCH 0
 
 #define EKNAN_VERSION                                                \
